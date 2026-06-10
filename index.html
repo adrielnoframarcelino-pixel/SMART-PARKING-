@@ -1,0 +1,441 @@
+// Data storage
+let parkingSlots = [];
+let currentUser = null;
+let bookings = [];
+let rates = { hourly: 5000, maxDaily: 50000 };
+
+// Initialize data
+function initData() {
+    // Load from localStorage
+    const savedSlots = localStorage.getItem('parkingSlots');
+    const savedBookings = localStorage.getItem('bookings');
+    const savedRates = localStorage.getItem('rates');
+    const savedUsers = localStorage.getItem('users');
+    
+    if (savedSlots) {
+        parkingSlots = JSON.parse(savedSlots);
+    } else {
+        // Create 20 parking slots
+        for (let i = 1; i <= 20; i++) {
+            parkingSlots.push({
+                id: i,
+                number: `A${i}`,
+                status: i <= 15 ? 'available' : 'occupied', // 15 available, 5 occupied for demo
+                vehicleNumber: i <= 15 ? null : `B ${1000 + i} ABC`,
+                bookedBy: null,
+                bookedUntil: null
+            });
+        }
+        saveSlots();
+    }
+    
+    if (savedBookings) {
+        bookings = JSON.parse(savedBookings);
+    }
+    
+    if (savedRates) {
+        rates = JSON.parse(savedRates);
+    }
+    
+    if (!savedUsers) {
+        // Create default users
+        const users = [
+            { id: 1, username: 'admin', password: 'admin123', role: 'admin', name: 'Administrator', email: 'admin@smartparking.com', phone: '08123456789' },
+            { id: 2, username: 'user', password: 'user123', role: 'user', name: 'Demo User', email: 'user@example.com', phone: '08123456780' }
+        ];
+        localStorage.setItem('users', JSON.stringify(users));
+    }
+}
+
+function saveSlots() {
+    localStorage.setItem('parkingSlots', JSON.stringify(parkingSlots));
+}
+
+function saveBookings() {
+    localStorage.setItem('bookings', JSON.stringify(bookings));
+}
+
+function saveRates() {
+    localStorage.setItem('rates', JSON.stringify(rates));
+}
+
+// Authentication
+function login(username, password) {
+    const users = JSON.parse(localStorage.getItem('users'));
+    const user = users.find(u => u.username === username && u.password === password);
+    
+    if (user) {
+        currentUser = user;
+        localStorage.setItem('currentUser', JSON.stringify(user));
+        return true;
+    }
+    return false;
+}
+
+function register(userData) {
+    const users = JSON.parse(localStorage.getItem('users'));
+    const existingUser = users.find(u => u.username === userData.username);
+    
+    if (existingUser) {
+        return false;
+    }
+    
+    const newUser = {
+        id: users.length + 1,
+        ...userData,
+        role: 'user'
+    };
+    
+    users.push(newUser);
+    localStorage.setItem('users', JSON.stringify(users));
+    return true;
+}
+
+function logout() {
+    localStorage.removeItem('currentUser');
+    window.location.href = 'index.html';
+}
+
+function checkAuth(requiredRole = null) {
+    const user = JSON.parse(localStorage.getItem('currentUser'));
+    if (!user) {
+        window.location.href = 'login.html';
+        return false;
+    }
+    
+    if (requiredRole && user.role !== requiredRole) {
+        if (user.role === 'admin') {
+            window.location.href = 'dashboard_admin.html';
+        } else {
+            window.location.href = 'dashboard_user.html';
+        }
+        return false;
+    }
+    
+    currentUser = user;
+    return true;
+}
+
+// Parking Grid Display
+function displayParkingGrid(containerId, isAdmin = false) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    
+    container.innerHTML = '';
+    
+    parkingSlots.forEach(slot => {
+        const slotDiv = document.createElement('div');
+        slotDiv.className = `parking-slot ${slot.status}`;
+        
+        let vehicleInfo = '';
+        if (slot.status === 'occupied' && slot.vehicleNumber) {
+            vehicleInfo = `<div class="slot-vehicle">${slot.vehicleNumber}</div>`;
+        } else if (slot.status === 'booked') {
+            vehicleInfo = `<div class="slot-vehicle">📅 Booked</div>`;
+        }
+        
+        slotDiv.innerHTML = `
+            <div class="slot-number">Slot ${slot.number}</div>
+            <div class="slot-status">${getStatusText(slot.status)}</div>
+            ${vehicleInfo}
+        `;
+        
+        if (!isAdmin && slot.status === 'available') {
+            slotDiv.onclick = () => bookSlot(slot.id);
+        } else if (isAdmin) {
+            slotDiv.onclick = () => toggleSlotStatus(slot.id);
+        }
+        
+        container.appendChild(slotDiv);
+    });
+    
+    updateStats();
+}
+
+function getStatusText(status) {
+    switch(status) {
+        case 'available': return '✅ Tersedia';
+        case 'occupied': return '🚗 Terisi';
+        case 'booked': return '📅 Dipesan';
+        default: return '❓ Unknown';
+    }
+}
+
+function updateStats() {
+    const total = parkingSlots.length;
+    const available = parkingSlots.filter(s => s.status === 'available').length;
+    const booked = parkingSlots.filter(s => s.status === 'booked').length;
+    const occupied = parkingSlots.filter(s => s.status === 'occupied').length;
+    
+    const totalEl = document.getElementById('totalSlots');
+    const availableEl = document.getElementById('availableSlots');
+    const bookedEl = document.getElementById('bookedSlots');
+    const occupiedEl = document.getElementById('occupiedSlots');
+    
+    if (totalEl) totalEl.textContent = total;
+    if (availableEl) availableEl.textContent = available;
+    if (bookedEl) bookedEl.textContent = booked;
+    if (occupiedEl) occupiedEl.textContent = occupied;
+}
+
+function bookSlot(slotId) {
+    const slot = parkingSlots.find(s => s.id === slotId);
+    if (slot.status !== 'available') {
+        alert('Slot tidak tersedia!');
+        return;
+    }
+    
+    localStorage.setItem('bookingSlotId', slotId);
+    window.location.href = 'booking.html';
+}
+
+function toggleSlotStatus(slotId) {
+    const slot = parkingSlots.find(s => s.id === slotId);
+    
+    const newStatus = prompt('Ubah status slot:\n1. available (Tersedia)\n2. occupied (Terisi)\n3. booked (Dipesan)', slot.status);
+    
+    if (newStatus && ['available', 'occupied', 'booked'].includes(newStatus)) {
+        slot.status = newStatus;
+        if (newStatus !== 'occupied') {
+            slot.vehicleNumber = null;
+        }
+        saveSlots();
+        displayParkingGrid('adminParkingGrid', true);
+        alert('Status slot berhasil diubah!');
+    }
+}
+
+// Booking Functions
+function initBooking() {
+    const slotId = localStorage.getItem('bookingSlotId');
+    if (!slotId) {
+        window.location.href = 'dashboard_user.html';
+        return;
+    }
+    
+    const slot = parkingSlots.find(s => s.id == slotId);
+    if (!slot || slot.status !== 'available') {
+        alert('Slot tidak tersedia untuk booking!');
+        window.location.href = 'dashboard_user.html';
+        return;
+    }
+    
+    document.getElementById('slotInfo').innerHTML = `
+        <div class="alert alert-info">
+            Booking Slot: <strong>${slot.number}</strong>
+        </div>
+    `;
+    
+    const durationInput = document.getElementById('duration');
+    const costInput = document.getElementById('estimatedCost');
+    
+    function updateCost() {
+        const duration = parseInt(durationInput.value) || 0;
+        let cost = duration * rates.hourly;
+        if (cost > rates.maxDaily) cost = rates.maxDaily;
+        costInput.value = `Rp ${cost.toLocaleString('id-ID')}`;
+    }
+    
+    durationInput.addEventListener('input', updateCost);
+    updateCost();
+}
+
+function confirmBooking(event) {
+    event.preventDefault();
+    
+    const slotId = localStorage.getItem('bookingSlotId');
+    const slot = parkingSlots.find(s => s.id == slotId);
+    const vehicleNumber = document.getElementById('vehicleNumber').value;
+    const duration = parseInt(document.getElementById('duration').value);
+    const cost = Math.min(duration * rates.hourly, rates.maxDaily);
+    
+    if (!vehicleNumber) {
+        alert('Masukkan nomor kendaraan!');
+        return;
+    }
+    
+    const booking = {
+        id: Date.now(),
+        slotId: slot.id,
+        slotNumber: slot.number,
+        userId: currentUser.id,
+        userName: currentUser.name,
+        vehicleNumber: vehicleNumber,
+        startTime: new Date().toISOString(),
+        duration: duration,
+        cost: cost,
+        status: 'active'
+    };
+    
+    slot.status = 'booked';
+    slot.bookedBy = currentUser.id;
+    slot.bookedUntil = new Date(Date.now() + duration * 3600000).toISOString();
+    slot.vehicleNumber = vehicleNumber;
+    
+    bookings.push(booking);
+    
+    saveSlots();
+    saveBookings();
+    
+    localStorage.removeItem('bookingSlotId');
+    alert('Booking berhasil! Silakan datang ke lokasi parkir.');
+    window.location.href = 'dashboard_user.html';
+}
+
+function displayBookingHistory() {
+    const userBookings = bookings.filter(b => b.userId === currentUser.id);
+    const tbody = document.querySelector('#bookingHistory tbody');
+    
+    if (!tbody) return;
+    
+    tbody.innerHTML = '';
+    
+    userBookings.forEach(booking => {
+        const row = tbody.insertRow();
+        row.insertCell(0).textContent = booking.slotNumber;
+        row.insertCell(1).textContent = booking.vehicleNumber;
+        row.insertCell(2).textContent = new Date(booking.startTime).toLocaleString('id-ID');
+        row.insertCell(3).textContent = booking.status === 'active' ? 'Aktif' : 'Selesai';
+        
+        const actionCell = row.insertCell(4);
+        if (booking.status === 'active') {
+            const cancelBtn = document.createElement('button');
+            cancelBtn.textContent = 'Batal';
+            cancelBtn.className = 'btn btn-danger';
+            cancelBtn.style.padding = '5px 10px';
+            cancelBtn.onclick = () => cancelBooking(booking.id);
+            actionCell.appendChild(cancelBtn);
+        }
+    });
+}
+
+function cancelBooking(bookingId) {
+    if (confirm('Batalkan booking ini?')) {
+        const booking = bookings.find(b => b.id === bookingId);
+        const slot = parkingSlots.find(s => s.id === booking.slotId);
+        
+        slot.status = 'available';
+        slot.bookedBy = null;
+        slot.bookedUntil = null;
+        slot.vehicleNumber = null;
+        booking.status = 'cancelled';
+        
+        saveSlots();
+        saveBookings();
+        displayBookingHistory();
+        displayParkingGrid('parkingGrid', false);
+        alert('Booking dibatalkan!');
+    }
+}
+
+// Admin Functions
+function initAdmin() {
+    displayParkingGrid('adminParkingGrid', true);
+    
+    const savedRates = localStorage.getItem('rates');
+    if (savedRates) {
+        const rates = JSON.parse(savedRates);
+        document.getElementById('hourlyRate').value = rates.hourly;
+        document.getElementById('maxDailyRate').value = rates.maxDaily;
+    }
+}
+
+function saveRatesSettings(event) {
+    event.preventDefault();
+    rates.hourly = parseInt(document.getElementById('hourlyRate').value);
+    rates.maxDaily = parseInt(document.getElementById('maxDailyRate').value);
+    saveRates();
+    alert('Tarif berhasil disimpan!');
+}
+
+function generateReport() {
+    const date = document.getElementById('reportDate').value;
+    const reportDiv = document.getElementById('reportResult');
+    
+    if (!date) {
+        alert('Pilih tanggal terlebih dahulu!');
+        return;
+    }
+    
+    const reportDate = new Date(date);
+    const dailyBookings = bookings.filter(b => {
+        const bookingDate = new Date(b.startTime);
+        return bookingDate.toDateString() === reportDate.toDateString();
+    });
+    
+    const totalRevenue = dailyBookings.reduce((sum, b) => sum + b.cost, 0);
+    const activeSlots = parkingSlots.filter(s => s.status === 'occupied').length;
+    const availableSlots = parkingSlots.filter(s => s.status === 'available').length;
+    
+    reportDiv.innerHTML = `
+        <div class="report-content">
+            <h4>Laporan Tanggal: ${reportDate.toLocaleDateString('id-ID')}</h4>
+            <div class="stats">
+                <div class="stat-card">
+                    <h3>${dailyBookings.length}</h3>
+                    <p>Total Booking</p>
+                </div>
+                <div class="stat-card">
+                    <h3>Rp ${totalRevenue.toLocaleString('id-ID')}</h3>
+                    <p>Pendapatan</p>
+                </div>
+                <div class="stat-card">
+                    <h3>${activeSlots}</h3>
+                    <p>Slot Terisi</p>
+                </div>
+                <div class="stat-card">
+                    <h3>${availableSlots}</h3>
+                    <p>Slot Tersedia</p>
+                </div>
+            </div>
+            <h4>Detail Booking:</h4>
+            <table class="report-table">
+                <thead>
+                    <tr><th>Slot</th><th>Kendaraan</th><th>User</th><th>Durasi</th><th>Biaya</th></tr>
+                </thead>
+                <tbody>
+                    ${dailyBookings.map(b => `
+                        <tr>
+                            <td>${b.slotNumber}</td>
+                            <td>${b.vehicleNumber}</td>
+                            <td>${b.userName}</td>
+                            <td>${b.duration} jam</td>
+                            <td>Rp ${b.cost.toLocaleString('id-ID')}</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        </div>
+    `;
+}
+
+// Page initialization
+document.addEventListener('DOMContentLoaded', function() {
+    initData();
+    
+    // Handle login form
+    const loginForm = document.getElementById('loginForm');
+    if (loginForm) {
+        loginForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+            
+            if (login(username, password)) {
+                if (currentUser.role === 'admin') {
+                    window.location.href = 'dashboard_admin.html';
+                } else {
+                    window.location.href = 'dashboard_user.html';
+                }
+            } else {
+                alert('Username atau password salah!');
+            }
+        });
+    }
+    
+    // Handle register form
+    const registerForm = document.getElementById('registerForm');
+    if (registerForm) {
+        registerForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+           
